@@ -12,11 +12,12 @@ import {
   Sprout,
   AlertTriangle,
   MapPin,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { DEFAULT_ESTATES, REFRESH_INTERVAL_MS } from './config/estates';
 import {
   fetchEstateWeather,
   getWeatherInfo,
+  getDailyWeatherInfo,
   getWindDirectionLabel,
   getWeatherScene,
   calculateDewPoint,
@@ -27,8 +28,16 @@ import {
   getFieldOperationsAdvisory,
   getEstateAlerts,
 } from './services/openMeteo';
+import {
+  isSupabaseConfigured,
+  fetchEstatesFromSupabase,
+  insertEstateToSupabase,
+  updateEstateInSupabase,
+  deleteEstateFromSupabase,
+} from './services/supabase';
 import WeatherIcon from './components/WeatherIcon';
 import AddEstateModal from './components/AddEstateModal';
+import ManageEstatesModal from './components/ManageEstatesModal';
 import WeatherBackdrop from './components/WeatherBackdrop';
 import TempSparkline from './components/TempSparkline';
 import {
@@ -39,7 +48,8 @@ import {
   RainDrops,
 } from './components/MetricAnimations';
 
-const STORAGE_KEY = 'tea_garden_custom_estates_v1';
+const STORAGE_KEY = 'tea_garden_estates_cache_v1';
+const REFRESH_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes silent auto-refresh
 
 function toFahrenheit(celsius) {
   return Math.round((celsius * 9) / 5 + 32);
@@ -86,20 +96,21 @@ export default function App() {
   const [estates, setEstates] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      const custom = saved ? JSON.parse(saved) : [];
-      return [...DEFAULT_ESTATES, ...custom];
+      const cached = saved ? JSON.parse(saved) : [];
+      return Array.isArray(cached) ? cached : [];
     } catch {
-      return DEFAULT_ESTATES;
+      return [];
     }
   });
 
-  const [selectedId, setSelectedId] = useState(estates[0].id);
+  const [selectedId, setSelectedId] = useState(() => estates[0]?.id || '');
   const [weather, setWeather] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [liveClock, setLiveClock] = useState(() => formatLiveClock(new Date()));
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showManageModal, setShowManageModal] = useState(false);
   const [kioskMode, setKioskMode] = useState(false);
   const [sceneOverride, setSceneOverride] = useState('auto');
 
@@ -137,6 +148,7 @@ export default function App() {
 
   // Initial load & estate switch
   useEffect(() => {
+    if (!selectedEstate) return;
     const controller = new AbortController();
     let active = true;
 
@@ -175,14 +187,71 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
+  // Load estates from Supabase on mount (cached in localStorage for instant render)
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+
+    fetchEstatesFromSupabase()
+      .then((rows) => {
+        if (!active || !Array.isArray(rows) || rows.length === 0) return;
+        setEstates(rows);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+        setSelectedId((prev) => (rows.some((r) => r.id === prev) ? prev : rows[0].id));
+      })
+      .catch((err) => {
+        console.warn('Supabase estates fetch failed, using cached list:', err.message);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleAddEstate = (newEstate) => {
     setEstates((prev) => {
       const updated = [...prev, newEstate];
-      const customOnly = updated.slice(DEFAULT_ESTATES.length);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(customOnly));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       return updated;
     });
     setSelectedId(newEstate.id);
+
+    if (isSupabaseConfigured) {
+      insertEstateToSupabase(newEstate).catch((err) => {
+        console.warn('Failed to save estate to Supabase:', err.message);
+      });
+    }
+  };
+
+  const handleUpdateEstate = (updatedEstate) => {
+    setEstates((prev) => {
+      const updated = prev.map((e) => (e.id === updatedEstate.id ? { ...e, ...updatedEstate } : e));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (isSupabaseConfigured) {
+      updateEstateInSupabase(updatedEstate).catch((err) => {
+        console.warn('Failed to update estate in Supabase:', err.message);
+      });
+    }
+  };
+
+  const handleDeleteEstate = (id) => {
+    setEstates((prev) => {
+      const updated = prev.filter((e) => e.id !== id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      if (selectedId === id && updated.length > 0) {
+        setSelectedId(updated[0].id);
+      }
+      return updated;
+    });
+
+    if (isSupabaseConfigured) {
+      deleteEstateFromSupabase(id).catch((err) => {
+        console.warn('Failed to delete estate in Supabase:', err.message);
+      });
+    }
   };
 
   // Extract next 24 hours starting from current weather timestamp
@@ -242,7 +311,7 @@ export default function App() {
 
           <select
             className="estate-select"
-            value={selectedEstate.id}
+            value={selectedEstate?.id || ''}
             onChange={(e) => setSelectedId(e.target.value)}
             aria-label="Select Tea Estate"
           >
@@ -276,6 +345,11 @@ export default function App() {
                 Add Estate
               </button>
 
+              <button type="button" className="btn-secondary" onClick={() => setShowManageModal(true)}>
+                <SlidersHorizontal size={15} />
+                Manage
+              </button>
+
               <button
                 type="button"
                 className="btn-secondary"
@@ -303,7 +377,11 @@ export default function App() {
       {loading && !weather ? (
         <div className="state-box">
           <RefreshCw size={28} className="spin text-emerald" />
-          <p>Connecting to Open-Meteo for {selectedEstate.name}...</p>
+          <p>
+            {selectedEstate
+              ? `Connecting to Open-Meteo for ${selectedEstate.name}...`
+              : 'Loading estates from Supabase...'}
+          </p>
         </div>
       ) : error && !weather ? (
         <div className="state-box">
@@ -345,6 +423,8 @@ export default function App() {
                       <span>
                         <MapPin size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
                         {selectedEstate.region}
+                        {(selectedEstate.elevation || weather?.elevation != null) &&
+                          ` • Elev: ${selectedEstate.elevation || `${Math.round(weather.elevation)} m`}`}
                       </span>
                     </div>
                   </div>
@@ -590,7 +670,11 @@ export default function App() {
                       const span = Math.max(weekMax - weekMin, 1);
 
                       return daily.time.map((day, idx) => {
-                        const info = getWeatherInfo(daily.weather_code[idx], 1);
+                        const info = getDailyWeatherInfo(
+                          daily.weather_code[idx],
+                          daily.precipitation_sum[idx],
+                          daily.precipitation_probability_max[idx]
+                        );
                         const dMin = daily.temperature_2m_min[idx];
                         const dMax = daily.temperature_2m_max[idx];
                         const leftPct = ((dMin - weekMin) / span) * 100;
@@ -634,6 +718,15 @@ export default function App() {
 
       {showAddModal && (
         <AddEstateModal onClose={() => setShowAddModal(false)} onAdd={handleAddEstate} />
+      )}
+
+      {showManageModal && (
+        <ManageEstatesModal
+          estates={estates}
+          onClose={() => setShowManageModal(false)}
+          onUpdate={handleUpdateEstate}
+          onDelete={handleDeleteEstate}
+        />
       )}
     </div>
     </>

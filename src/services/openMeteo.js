@@ -42,6 +42,18 @@ export function getWeatherInfo(code, isDay = 1) {
   return entry;
 }
 
+/**
+ * Daily weather_code from Open-Meteo reflects the worst single hour of the day.
+ * When total rain is negligible (< 0.5 mm and < 20% chance), show Partly Cloudy instead of Drizzle/Rain.
+ */
+export function getDailyWeatherInfo(code, precipSum = 0, precipProb = 0) {
+  const isLightWet = (code >= 51 && code <= 61) || code === 80;
+  if (isLightWet && (precipSum ?? 0) < 0.5 && (precipProb ?? 0) < 20) {
+    return getWeatherInfo(2, 1);
+  }
+  return getWeatherInfo(code, 1);
+}
+
 export function getWindDirectionLabel(deg) {
   if (deg === null || deg === undefined) return '—';
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -94,15 +106,25 @@ export function formatDaylightDuration(sunriseIso, sunsetIso) {
 }
 
 /**
- * Fetch live current, 48h hourly, and 7-day daily weather from Open-Meteo.
- * No API key required.
+ * Fetch live current, 48h hourly, and 7-day daily weather from Open-Meteo
+ * using ECMWF IFS (ecmwf_ifs025) as primary model with best_match fallback for UV/ET0.
  */
+function pickSeries(obj, key, primarySuffix, fallbackSuffix) {
+  const primary = obj?.[`${key}_${primarySuffix}`];
+  const fallback = obj?.[`${key}_${fallbackSuffix}`];
+  if (Array.isArray(primary) && primary.some((v) => v !== null && v !== undefined)) {
+    return primary;
+  }
+  return fallback ?? obj?.[key] ?? [];
+}
+
 export async function fetchEstateWeather(latitude, longitude, signal) {
   const params = new URLSearchParams({
     latitude: String(latitude),
     longitude: String(longitude),
     timezone: 'auto',
     forecast_days: '7',
+    models: 'ecmwf_ifs025,best_match',
     current: [
       'temperature_2m',
       'relative_humidity_2m',
@@ -150,7 +172,38 @@ export async function fetchEstateWeather(latitude, longitude, signal) {
     throw new Error(`Open-Meteo returned HTTP ${response.status}`);
   }
 
-  return response.json();
+  const raw = await response.json();
+  const p = 'ecmwf_ifs025';
+  const f = 'best_match';
+
+  return {
+    ...raw,
+    modelSource: 'ECMWF IFS 0.25°',
+    hourly: {
+      time: raw.hourly?.time || [],
+      temperature_2m: pickSeries(raw.hourly, 'temperature_2m', p, f),
+      relative_humidity_2m: pickSeries(raw.hourly, 'relative_humidity_2m', p, f),
+      precipitation_probability: pickSeries(raw.hourly, 'precipitation_probability', p, f),
+      precipitation: pickSeries(raw.hourly, 'precipitation', p, f),
+      weather_code: pickSeries(raw.hourly, 'weather_code', p, f),
+      wind_speed_10m: pickSeries(raw.hourly, 'wind_speed_10m', p, f),
+      uv_index: pickSeries(raw.hourly, 'uv_index', p, f),
+      soil_moisture_0_to_1cm: pickSeries(raw.hourly, 'soil_moisture_0_to_1cm', p, f),
+    },
+    daily: {
+      time: raw.daily?.time || [],
+      weather_code: pickSeries(raw.daily, 'weather_code', p, f),
+      temperature_2m_max: pickSeries(raw.daily, 'temperature_2m_max', p, f),
+      temperature_2m_min: pickSeries(raw.daily, 'temperature_2m_min', p, f),
+      sunrise: pickSeries(raw.daily, 'sunrise', p, f),
+      sunset: pickSeries(raw.daily, 'sunset', p, f),
+      uv_index_max: pickSeries(raw.daily, 'uv_index_max', p, f),
+      precipitation_sum: pickSeries(raw.daily, 'precipitation_sum', p, f),
+      precipitation_probability_max: pickSeries(raw.daily, 'precipitation_probability_max', p, f),
+      wind_speed_10m_max: pickSeries(raw.daily, 'wind_speed_10m_max', p, f),
+      et0_fao_evapotranspiration: pickSeries(raw.daily, 'et0_fao_evapotranspiration', p, f),
+    },
+  };
 }
 
 /**

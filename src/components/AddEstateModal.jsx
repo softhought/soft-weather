@@ -4,6 +4,7 @@ import { X, MapPin } from 'lucide-react';
 export default function AddEstateModal({ onClose, onAdd }) {
   const [name, setName] = useState('');
   const [region, setRegion] = useState('');
+  const [elevation, setElevation] = useState('');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [error, setError] = useState('');
@@ -30,6 +31,7 @@ export default function AddEstateModal({ onClose, onAdd }) {
       id: `estate-${Date.now()}`,
       name: name.trim(),
       region: region.trim() || 'Darjeeling Tea Belt',
+      elevation: elevation.trim() || null,
       latitude: lat,
       longitude: lon,
     });
@@ -60,15 +62,26 @@ export default function AddEstateModal({ onClose, onAdd }) {
             />
           </label>
 
-          <label>
-            <span>Region / Belt</span>
-            <input
-              type="text"
-              placeholder="e.g., Kurseong, Darjeeling"
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-            />
-          </label>
+          <div className="coords-row">
+            <label>
+              <span>Region / Belt</span>
+              <input
+                type="text"
+                placeholder="e.g., Kurseong, Darjeeling"
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+              />
+            </label>
+            <label>
+              <span>Elevation</span>
+              <input
+                type="text"
+                placeholder="e.g., 2,042 m"
+                value={elevation}
+                onChange={(e) => setElevation(e.target.value)}
+              />
+            </label>
+          </div>
 
           <div className="coords-row">
             <label>
