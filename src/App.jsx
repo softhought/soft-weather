@@ -12,7 +12,6 @@ import {
   Sprout,
   AlertTriangle,
   MapPin,
-  Clock,
 } from 'lucide-react';
 import { DEFAULT_ESTATES, REFRESH_INTERVAL_MS } from './config/estates';
 import {
@@ -41,6 +40,20 @@ import {
 } from './components/MetricAnimations';
 
 const STORAGE_KEY = 'tea_garden_custom_estates_v1';
+
+function toFahrenheit(celsius) {
+  return Math.round((celsius * 9) / 5 + 32);
+}
+
+function formatTempBoth(celsius) {
+  return `${Math.round(celsius)}°C / ${toFahrenheit(celsius)}°F`;
+}
+
+function formatRainBoth(mm) {
+  if (mm === null || mm === undefined) return '—';
+  const inches = mm === 0 ? '0' : (mm / 25.4).toFixed(2);
+  return `${mm} mm / ${inches} in`;
+}
 
 function formatLiveClock(date) {
   const dayDate = date.toLocaleDateString([], {
@@ -85,7 +98,6 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [lastUpdated, setLastUpdated] = useState(null);
   const [liveClock, setLiveClock] = useState(() => formatLiveClock(new Date()));
   const [showAddModal, setShowAddModal] = useState(false);
   const [kioskMode, setKioskMode] = useState(false);
@@ -111,7 +123,6 @@ export default function App() {
         );
         setError('');
         setWeather(data);
-        setLastUpdated(new Date());
       } catch (err) {
         if (err.name !== 'AbortError') {
           setError(err.message || 'Unable to fetch weather from Open-Meteo.');
@@ -134,7 +145,6 @@ export default function App() {
         if (!active) return;
         setError('');
         setWeather(data);
-        setLastUpdated(new Date());
         setLoading(false);
       })
       .catch((err) => {
@@ -334,15 +344,8 @@ export default function App() {
                     <div className="estate-meta">
                       <span>
                         <MapPin size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                        {selectedEstate.latitude.toFixed(4)}, {selectedEstate.longitude.toFixed(4)}
+                        {selectedEstate.region}
                       </span>
-                      <span>• {selectedEstate.region}</span>
-                      {lastUpdated && (
-                        <span>
-                          • <Clock size={13} style={{ verticalAlign: 'middle', marginRight: 3 }} />
-                          Updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -351,9 +354,12 @@ export default function App() {
                   <div className="temp-main">
                     <WeatherIcon name={weatherInfo.icon} size={56} />
                     <div>
-                      <div className="temp-value">{Math.round(current.temperature_2m)}°C</div>
+                      <div className="temp-value">
+                        {Math.round(current.temperature_2m)}°C
+                        <span className="temp-value-alt"> / {toFahrenheit(current.temperature_2m)}°F</span>
+                      </div>
                       <div className="temp-sub">
-                        {weatherInfo.label} • Feels like {Math.round(current.apparent_temperature)}°C
+                        {weatherInfo.label} • Feels like {formatTempBoth(current.apparent_temperature)}
                       </div>
                     </div>
                   </div>
@@ -374,7 +380,7 @@ export default function App() {
                     </div>
                     <div className="metric-val">{current.relative_humidity_2m}%</div>
                     <div className="metric-hint">
-                      Dew pt: {dewPoint !== null ? `${Math.round(dewPoint)}°C` : '—'}
+                      Dew pt: {dewPoint !== null ? formatTempBoth(dewPoint) : '—'}
                     </div>
                     <MetricBar value={current.relative_humidity_2m} max={100} color="#38bdf8" />
                   </MetricCard>
@@ -405,7 +411,7 @@ export default function App() {
                       <CloudRain size={14} /> Precipitation
                       <RainDrops active={current.precipitation > 0 || (nextHours[0]?.precipitation_probability ?? 0) >= 40} />
                     </div>
-                    <div className="metric-val">{current.precipitation} mm</div>
+                    <div className="metric-val">{formatRainBoth(current.precipitation)}</div>
                     <div className="metric-hint">
                       Next hr: {nextHours[0]?.precipitation_probability ?? 0}% • Cloud {current.cloud_cover}%
                     </div>
@@ -468,9 +474,15 @@ export default function App() {
                       <Sun size={14} /> Today&apos;s Range
                     </div>
                     <div className="metric-val">
-                      {daily ? `${Math.round(daily.temperature_2m_min[0])}° / ${Math.round(daily.temperature_2m_max[0])}°` : '—'}
+                      {daily
+                        ? `${Math.round(daily.temperature_2m_min[0])}° / ${Math.round(daily.temperature_2m_max[0])}°C`
+                        : '—'}
                     </div>
-                    <div className="metric-hint">Min / Max °C</div>
+                    <div className="metric-hint">
+                      {daily
+                        ? `${toFahrenheit(daily.temperature_2m_min[0])}° / ${toFahrenheit(daily.temperature_2m_max[0])}°F`
+                        : 'Min / Max'}
+                    </div>
                   </MetricCard>
 
                   <MetricCard index={7}>
@@ -478,7 +490,7 @@ export default function App() {
                       <Droplets size={14} /> Today&apos;s ET₀
                     </div>
                     <div className="metric-val">
-                      {daily ? `${daily.et0_fao_evapotranspiration[0]} mm` : '—'}
+                      {daily ? formatRainBoth(daily.et0_fao_evapotranspiration[0]) : '—'}
                     </div>
                     <div className="metric-hint">Crop water loss</div>
                   </MetricCard>
@@ -520,7 +532,7 @@ export default function App() {
                       <div className="water-grid">
                         <div className="water-stat">
                           <span>Rain Total</span>
-                          <strong>{daily.precipitation_sum[0]} mm</strong>
+                          <strong>{formatRainBoth(daily.precipitation_sum[0])}</strong>
                         </div>
                         <div className="water-stat">
                           <span>Rain Chance</span>
@@ -528,7 +540,7 @@ export default function App() {
                         </div>
                         <div className="water-stat">
                           <span>ET₀ Loss</span>
-                          <strong>{daily.et0_fao_evapotranspiration[0]} mm</strong>
+                          <strong>{formatRainBoth(daily.et0_fao_evapotranspiration[0])}</strong>
                         </div>
                       </div>
                     </div>
@@ -551,7 +563,12 @@ export default function App() {
                       <div key={h.time} className="hour-item">
                         <span className="hour-time">{formatHour(h.time)}</span>
                         <WeatherIcon name={info.icon} size={20} />
-                        <span className="hour-temp">{Math.round(h.temp)}°</span>
+                        <span className="hour-temp">
+                          {Math.round(h.temp)}°C
+                        </span>
+                        <span className="hour-temp-alt">
+                          {toFahrenheit(h.temp)}°F
+                        </span>
                         <span className="hour-rain">
                           {h.precipitation_probability}%
                         </span>
@@ -587,17 +604,17 @@ export default function App() {
                               <span>{info.label}</span>
                             </div>
                             <span className="daily-rain">
-                              {daily.precipitation_probability_max[idx]}% ({daily.precipitation_sum[idx]} mm)
+                              {daily.precipitation_probability_max[idx]}% ({formatRainBoth(daily.precipitation_sum[idx])})
                             </span>
                             <div className="daily-range-wrap">
-                              <span className="temp-min">{Math.round(dMin)}°</span>
+                              <span className="temp-min">{Math.round(dMin)}°C / {toFahrenheit(dMin)}°F</span>
                               <div className="range-track" aria-hidden="true">
                                 <div
                                   className="range-fill"
                                   style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                                 />
                               </div>
-                              <span className="temp-max">{Math.round(dMax)}°</span>
+                              <span className="temp-max">{Math.round(dMax)}°C / {toFahrenheit(dMax)}°F</span>
                             </div>
                           </div>
                         );

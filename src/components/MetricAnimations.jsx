@@ -14,10 +14,6 @@ export function MetricCard({ index = 0, className = '', children }) {
         delay: index * 0.04,
         ease: [0.22, 1, 0.36, 1],
       }}
-      whileHover={{
-        y: -2,
-        transition: { duration: 0.18, ease: 'easeOut' },
-      }}
     >
       {children}
     </motion.div>
