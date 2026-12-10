@@ -32,6 +32,13 @@ import WeatherIcon from './components/WeatherIcon';
 import AddEstateModal from './components/AddEstateModal';
 import WeatherBackdrop from './components/WeatherBackdrop';
 import TempSparkline from './components/TempSparkline';
+import {
+  MetricCard,
+  WindCompass,
+  PressureGauge,
+  MetricBar,
+  RainDrops,
+} from './components/MetricAnimations';
 
 const STORAGE_KEY = 'tea_garden_custom_estates_v1';
 
@@ -361,7 +368,7 @@ export default function App() {
                 </div>
 
                 <div className="metrics-grid">
-                  <div className="metric-box">
+                  <MetricCard index={0}>
                     <div className="metric-label">
                       <Droplets size={14} /> Humidity
                     </div>
@@ -369,40 +376,60 @@ export default function App() {
                     <div className="metric-hint">
                       Dew pt: {dewPoint !== null ? `${Math.round(dewPoint)}°C` : '—'}
                     </div>
-                  </div>
+                    <MetricBar value={current.relative_humidity_2m} max={100} color="#38bdf8" />
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={1}>
                     <div className="metric-label">
                       <Wind size={14} /> Wind
                     </div>
-                    <div className="metric-val">
-                      {Math.round(current.wind_speed_10m)} km/h{' '}
-                      {getWindDirectionLabel(current.wind_direction_10m)}
+                    <div className="metric-row">
+                      <div>
+                        <div className="metric-val">
+                          {Math.round(current.wind_speed_10m)} km/h{' '}
+                          {getWindDirectionLabel(current.wind_direction_10m)}
+                        </div>
+                        <div className="metric-hint">
+                          {getWindScaleLabel(current.wind_speed_10m)} • Gusts {Math.round(current.wind_gusts_10m)}
+                        </div>
+                      </div>
+                      <WindCompass
+                        directionDeg={current.wind_direction_10m}
+                        speedKmh={current.wind_speed_10m}
+                      />
                     </div>
-                    <div className="metric-hint">
-                      {getWindScaleLabel(current.wind_speed_10m)} • Gusts {Math.round(current.wind_gusts_10m)}
-                    </div>
-                  </div>
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={2}>
                     <div className="metric-label">
                       <CloudRain size={14} /> Precipitation
+                      <RainDrops active={current.precipitation > 0 || (nextHours[0]?.precipitation_probability ?? 0) >= 40} />
                     </div>
                     <div className="metric-val">{current.precipitation} mm</div>
                     <div className="metric-hint">
                       Next hr: {nextHours[0]?.precipitation_probability ?? 0}% • Cloud {current.cloud_cover}%
                     </div>
-                  </div>
+                    <MetricBar
+                      value={nextHours[0]?.precipitation_probability ?? 0}
+                      max={100}
+                      color="#60a5fa"
+                    />
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={3}>
                     <div className="metric-label">
                       <Gauge size={14} /> Pressure
                     </div>
-                    <div className="metric-val">{Math.round(current.surface_pressure)} hPa</div>
-                    <div className="metric-hint">Station level</div>
-                  </div>
+                    <div className="metric-row">
+                      <div>
+                        <div className="metric-val">{Math.round(current.surface_pressure)} hPa</div>
+                        <div className="metric-hint">Station level</div>
+                      </div>
+                      <PressureGauge pressure={current.surface_pressure} />
+                    </div>
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={4}>
                     <div className="metric-label">
                       <Sun size={14} /> UV Index
                     </div>
@@ -412,9 +439,14 @@ export default function App() {
                     <div className="metric-hint">
                       {getUvLabel(nextHours[0]?.uv_index)} • Max {daily?.uv_index_max?.[0] ?? '—'}
                     </div>
-                  </div>
+                    <MetricBar
+                      value={nextHours[0]?.uv_index ?? 0}
+                      max={11}
+                      color="linear-gradient(90deg, #34d399, #fbbf24, #f87171)"
+                    />
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={5}>
                     <div className="metric-label">
                       <Sprout size={14} /> Soil Moisture
                     </div>
@@ -424,9 +456,14 @@ export default function App() {
                         : '—'}
                     </div>
                     <div className="metric-hint">Top 0–1 cm layer</div>
-                  </div>
+                    <MetricBar
+                      value={(nextHours[0]?.soil_moisture ?? 0) * 100}
+                      max={60}
+                      color="#34d399"
+                    />
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={6}>
                     <div className="metric-label">
                       <Sun size={14} /> Today&apos;s Range
                     </div>
@@ -434,9 +471,9 @@ export default function App() {
                       {daily ? `${Math.round(daily.temperature_2m_min[0])}° / ${Math.round(daily.temperature_2m_max[0])}°` : '—'}
                     </div>
                     <div className="metric-hint">Min / Max °C</div>
-                  </div>
+                  </MetricCard>
 
-                  <div className="metric-box">
+                  <MetricCard index={7}>
                     <div className="metric-label">
                       <Droplets size={14} /> Today&apos;s ET₀
                     </div>
@@ -444,7 +481,7 @@ export default function App() {
                       {daily ? `${daily.et0_fao_evapotranspiration[0]} mm` : '—'}
                     </div>
                     <div className="metric-hint">Crop water loss</div>
-                  </div>
+                  </MetricCard>
                 </div>
               </div>
 

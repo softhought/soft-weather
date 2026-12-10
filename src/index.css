@@ -595,6 +595,53 @@ body {
   margin-top: 2px;
 }
 
+.metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wind-compass {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pressure-gauge {
+  flex-shrink: 0;
+}
+
+.metric-bar-track {
+  margin-top: 7px;
+  width: 100%;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.metric-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.rain-drops {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.rain-drop-dot {
+  width: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: #60a5fa;
+  display: inline-block;
+}
+
 /* Tea Garden Operations Panel */
 .ops-stack {
   display: flex;
