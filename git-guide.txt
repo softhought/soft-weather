@@ -1,0 +1,91 @@
+================================================================================
+TEA GARDENS WEATHER — GIT, COMMIT & AUTO-BUILD GUIDE
+================================================================================
+
+Repository : https://github.com/softhought/soft-weather.git
+Branch     : main
+Live Site  : https://softhought.github.io/soft-weather/
+
+--------------------------------------------------------------------------------
+1. HOW TO COMMIT & PUSH (POWERSHELL / TERMINAL)
+--------------------------------------------------------------------------------
+Run these commands inside: D:\xampp\htdocs\weather
+
+  1) Check which files changed:
+     git status
+
+  2) Stage all changes:
+     git add .
+
+  3) Create a commit with a short, clear message:
+     git commit -m "Describe your change here"
+
+  4) Push to GitHub:
+     git push origin main
+
+  5) (Optional) Pull latest changes before editing on another PC:
+     git pull origin main
+
+Note: .gitignore automatically excludes node_modules/, dist/, and .env.local.
+NEVER force-add or commit .env.local or any sb_secret_... / database password.
+
+--------------------------------------------------------------------------------
+2. HOW TO COMMIT & PUSH USING VS CODE OR GIT GUI
+--------------------------------------------------------------------------------
+Option A — VS Code (Recommended GUI):
+  1. Press Ctrl + Shift + G to open Source Control.
+  2. Click the "+" (Stage All Changes) icon next to "Changes".
+  3. Type a short message in the message box (e.g. "Update estate styles").
+  4. Click "Commit", then click "Sync Changes" (or "Push").
+
+Option B — Git GUI (git gui):
+  1. Open terminal in D:\xampp\htdocs\weather and run:  git gui
+  2. Click "Rescan" to list modified files.
+  3. Click "Stage Changed" to move files to "Staged Changes".
+  4. Type your commit message and click "Commit".
+  5. Click "Push" -> choose "main" -> click "Push".
+
+--------------------------------------------------------------------------------
+3. LOCAL BUILD & TESTING COMMANDS
+--------------------------------------------------------------------------------
+  npm run dev              Start local dev server (http://localhost:5173)
+  npm run dev -- --host    Start dev server accessible on phone (same Wi-Fi)
+  npm run lint             Check for JS/React warnings or errors (oxlint)
+  npm run build            Build production bundle into dist/ to verify no errors
+
+Always run "npm run lint" and "npm run build" before pushing major edits.
+
+--------------------------------------------------------------------------------
+4. HOW THE BUILD & DEPLOY WORKFLOW WORKS IN THIS PROJECT
+--------------------------------------------------------------------------------
+Every time you push to the "main" branch, GitHub automatically builds and
+deploys the website using: .github/workflows/deploy.yml
+
+Step-by-step what happens on GitHub:
+  1. GitHub Actions checks out your latest code from "main".
+  2. Installs packages cleanly using "npm ci".
+  3. Reads your two Supabase keys from GitHub Repository Secrets:
+       - VITE_SUPABASE_URL
+       - VITE_SUPABASE_ANON_KEY
+     (Located at: GitHub Repo -> Settings -> Secrets and variables -> Actions)
+  4. Runs "npm run build" (Vite bundles src/ into static files in dist/
+     using base: '/soft-weather/' from vite.config.js).
+  5. Uploads dist/ and publishes it to GitHub Pages.
+  6. Within ~1 minute, https://softhought.github.io/soft-weather/ is updated.
+
+You can check build status or re-run a deploy anytime at:
+  GitHub Repo -> Actions tab -> "Deploy to GitHub Pages"
+
+--------------------------------------------------------------------------------
+5. UPDATING SUPABASE KEYS OR CUSTOM DOMAIN LATER
+--------------------------------------------------------------------------------
+- Changing Supabase project:
+  Update .env.local locally AND update VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+  in GitHub Repo -> Settings -> Secrets and variables -> Actions, then re-run
+  the "Deploy to GitHub Pages" workflow. (See docs/SUPABASE_MIGRATION.md)
+
+- Adding a custom domain (e.g. weather.yourcompany.com):
+  1. Set base: '/' in vite.config.js and add public/CNAME with your domain.
+  2. Point your DNS (CNAME -> softhought.github.io) at your domain registrar.
+  3. Enter the domain in GitHub Repo -> Settings -> Pages -> Custom domain.
+================================================================================
