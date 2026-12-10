@@ -1,0 +1,587 @@
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  RefreshCw,
+  Plus,
+  Maximize2,
+  Minimize2,
+  Droplets,
+  Wind,
+  CloudRain,
+  Gauge,
+  Sun,
+  Sprout,
+  AlertTriangle,
+  MapPin,
+  Clock,
+} from 'lucide-react';
+import { DEFAULT_ESTATES, REFRESH_INTERVAL_MS } from './config/estates';
+import {
+  fetchEstateWeather,
+  getWeatherInfo,
+  getWindDirectionLabel,
+  getWeatherScene,
+  calculateDewPoint,
+  getWindScaleLabel,
+  getUvLabel,
+  formatDaylightDuration,
+  getSprayingAdvisory,
+  getFieldOperationsAdvisory,
+  getEstateAlerts,
+} from './services/openMeteo';
+import WeatherIcon from './components/WeatherIcon';
+import AddEstateModal from './components/AddEstateModal';
+import WeatherBackdrop from './components/WeatherBackdrop';
+import TempSparkline from './components/TempSparkline';
+
+const STORAGE_KEY = 'tea_garden_custom_estates_v1';
+
+function formatLiveClock(date) {
+  const dayDate = date.toLocaleDateString([], {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const time = date.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+  return `${dayDate} • ${time}`;
+}
+
+function formatHour(iso) {
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+}
+
+function formatDay(iso, index) {
+  if (index === 0) return 'Today';
+  if (index === 1) return 'Tomorrow';
+  return new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+export default function App() {
+  const [estates, setEstates] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      const custom = saved ? JSON.parse(saved) : [];
+      return [...DEFAULT_ESTATES, ...custom];
+    } catch {
+      return DEFAULT_ESTATES;
+    }
+  });
+
+  const [selectedId, setSelectedId] = useState(estates[0].id);
+  const [weather, setWeather] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [liveClock, setLiveClock] = useState(() => formatLiveClock(new Date()));
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [kioskMode, setKioskMode] = useState(false);
+  const [sceneOverride, setSceneOverride] = useState('auto');
+
+  const selectedEstate = useMemo(
+    () => estates.find((e) => e.id === selectedId) || estates[0],
+    [estates, selectedId]
+  );
+
+  const loadWeather = useCallback(
+    async (isManualOrBackground = false, signal) => {
+      if (!selectedEstate) return;
+      if (isManualOrBackground) {
+        setRefreshing(true);
+      }
+
+      try {
+        const data = await fetchEstateWeather(
+          selectedEstate.latitude,
+          selectedEstate.longitude,
+          signal
+        );
+        setError('');
+        setWeather(data);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setError(err.message || 'Unable to fetch weather from Open-Meteo.');
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [selectedEstate]
+  );
+
+  // Initial load & estate switch
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetchEstateWeather(selectedEstate.latitude, selectedEstate.longitude, controller.signal)
+      .then((data) => {
+        if (!active) return;
+        setError('');
+        setWeather(data);
+        setLastUpdated(new Date());
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!active || err.name === 'AbortError') return;
+        setError(err.message || 'Unable to fetch weather from Open-Meteo.');
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedEstate]);
+
+  // Silent live auto-refresh without page reload
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadWeather(true);
+    }, REFRESH_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [loadWeather]);
+
+  // Live 1-second clock & date/day display
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setLiveClock(formatLiveClock(new Date()));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleAddEstate = (newEstate) => {
+    setEstates((prev) => {
+      const updated = [...prev, newEstate];
+      const customOnly = updated.slice(DEFAULT_ESTATES.length);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(customOnly));
+      return updated;
+    });
+    setSelectedId(newEstate.id);
+  };
+
+  // Extract next 24 hours starting from current weather timestamp
+  const nextHours = (() => {
+    if (!weather?.hourly?.time || !weather?.current?.time) return [];
+    const now = new Date(weather.current.time).getTime();
+    const items = [];
+    for (let i = 0; i < weather.hourly.time.length; i++) {
+      const t = new Date(weather.hourly.time[i]).getTime();
+      if (t >= now - 30 * 60 * 1000) {
+        items.push({
+          time: weather.hourly.time[i],
+          temp: weather.hourly.temperature_2m[i],
+          humidity: weather.hourly.relative_humidity_2m[i],
+          precipitation_probability: weather.hourly.precipitation_probability[i],
+          precipitation: weather.hourly.precipitation[i],
+          weather_code: weather.hourly.weather_code[i],
+          wind_speed: weather.hourly.wind_speed_10m[i],
+          uv_index: weather.hourly.uv_index[i],
+          soil_moisture: weather.hourly.soil_moisture_0_to_1cm?.[i],
+        });
+      }
+      if (items.length >= 24) break;
+    }
+    return items;
+  })();
+
+  const current = weather?.current;
+  const daily = weather?.daily;
+  const weatherInfo = current ? getWeatherInfo(current.weather_code, current.is_day) : null;
+  const autoScene = current ? getWeatherScene(current.weather_code, current.is_day) : { id: 'clear', label: 'Clear Sky' };
+  const activeSceneId = sceneOverride === 'auto' ? autoScene.id : sceneOverride;
+  const dewPoint = current ? calculateDewPoint(current.temperature_2m, current.relative_humidity_2m) : null;
+  const daylightStr = daily?.sunrise?.[0] ? formatDaylightDuration(daily.sunrise[0], daily.sunset[0]) : null;
+  const spraying = current ? getSprayingAdvisory(current, nextHours) : null;
+  const fieldOps = current ? getFieldOperationsAdvisory(current) : null;
+  const alerts = current ? getEstateAlerts(current, nextHours) : [];
+
+  return (
+    <>
+      <WeatherBackdrop sceneId={activeSceneId} />
+
+      <div className={`app-shell ${kioskMode ? 'kiosk-mode' : ''}`}>
+      <header className="topbar">
+        <div className="brand">
+          <div>
+            <h1>Tea Gardens Weather</h1>
+            <p>Live Estate Weather &amp; Operations Monitor</p>
+          </div>
+        </div>
+
+        <div className="topbar-controls">
+          <div className="live-pill" title="Updates silently every 10 minutes without refreshing the page">
+            <span className="pulse-dot" />
+            <span>LIVE • {liveClock}</span>
+          </div>
+
+          <select
+            className="estate-select"
+            value={selectedEstate.id}
+            onChange={(e) => setSelectedId(e.target.value)}
+            aria-label="Select Tea Estate"
+          >
+            {estates.map((est) => (
+              <option key={est.id} value={est.id}>
+                {est.name}
+              </option>
+            ))}
+          </select>
+
+          {!kioskMode && (
+            <>
+              <select
+                className="estate-select"
+                value={sceneOverride}
+                onChange={(e) => setSceneOverride(e.target.value)}
+                aria-label="Backdrop Scene"
+                title="Backdrop automatically follows live weather, or preview any scene"
+              >
+                <option value="auto">Scene: Auto ({autoScene.label})</option>
+                <option value="clear">Preview: Clear Day</option>
+                <option value="cloudy">Preview: Cloudy</option>
+                <option value="fog">Preview: Foggy</option>
+                <option value="rain">Preview: Rainy</option>
+                <option value="storm">Preview: Storm</option>
+                <option value="night">Preview: Night</option>
+              </select>
+
+              <button type="button" className="btn-secondary" onClick={() => setShowAddModal(true)}>
+                <Plus size={16} />
+                Add Estate
+              </button>
+
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => loadWeather(true)}
+                disabled={refreshing}
+              >
+                <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
+                {refreshing ? 'Syncing...' : 'Refresh'}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setKioskMode((k) => !k)}
+            title="Toggle TV / Kiosk View"
+          >
+            {kioskMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            {kioskMode ? 'Exit TV' : 'TV Mode'}
+          </button>
+        </div>
+      </header>
+
+      {loading && !weather ? (
+        <div className="state-box">
+          <RefreshCw size={28} className="spin text-emerald" />
+          <p>Connecting to Open-Meteo for {selectedEstate.name}...</p>
+        </div>
+      ) : error && !weather ? (
+        <div className="state-box">
+          <AlertTriangle size={28} className="text-amber" />
+          <p>{error}</p>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ marginTop: 14 }}
+            onClick={() => loadWeather(false)}
+          >
+            Retry Connection
+          </button>
+        </div>
+      ) : (
+        weather && (
+          <>
+            {alerts.length > 0 && (
+              <div className="alerts-stack">
+                {alerts.map((al, idx) => (
+                  <div key={idx} className={`alert-banner ${al.level}`}>
+                    <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <strong>{al.title}</strong>
+                      <p>{al.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <section key={selectedEstate.id} className="hero-grid animate-in">
+              {/* Current Conditions */}
+              <div className="card">
+                <div className="current-header">
+                  <div>
+                    <h2 className="estate-title">{selectedEstate.name}</h2>
+                    <div className="estate-meta">
+                      <span>
+                        <MapPin size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                        {selectedEstate.latitude.toFixed(4)}, {selectedEstate.longitude.toFixed(4)}
+                      </span>
+                      <span>• {selectedEstate.region}</span>
+                      {lastUpdated && (
+                        <span>
+                          • <Clock size={13} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                          Updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="temp-hero">
+                  <div className="temp-main">
+                    <WeatherIcon name={weatherInfo.icon} size={56} />
+                    <div>
+                      <div className="temp-value">{Math.round(current.temperature_2m)}°C</div>
+                      <div className="temp-sub">
+                        {weatherInfo.label} • Feels like {Math.round(current.apparent_temperature)}°C
+                      </div>
+                    </div>
+                  </div>
+
+                  {daily?.sunrise?.[0] && (
+                    <div className="sun-times">
+                      <div>Sunrise: {formatHour(daily.sunrise[0])}</div>
+                      <div>Sunset: {formatHour(daily.sunset[0])}</div>
+                      {daylightStr && <div style={{ opacity: 0.8 }}>{daylightStr}</div>}
+                    </div>
+                  )}
+                </div>
+
+                <div className="metrics-grid">
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Droplets size={14} /> Humidity
+                    </div>
+                    <div className="metric-val">{current.relative_humidity_2m}%</div>
+                    <div className="metric-hint">
+                      Dew pt: {dewPoint !== null ? `${Math.round(dewPoint)}°C` : '—'}
+                    </div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Wind size={14} /> Wind
+                    </div>
+                    <div className="metric-val">
+                      {Math.round(current.wind_speed_10m)} km/h{' '}
+                      {getWindDirectionLabel(current.wind_direction_10m)}
+                    </div>
+                    <div className="metric-hint">
+                      {getWindScaleLabel(current.wind_speed_10m)} • Gusts {Math.round(current.wind_gusts_10m)}
+                    </div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <CloudRain size={14} /> Precipitation
+                    </div>
+                    <div className="metric-val">{current.precipitation} mm</div>
+                    <div className="metric-hint">
+                      Next hr: {nextHours[0]?.precipitation_probability ?? 0}% • Cloud {current.cloud_cover}%
+                    </div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Gauge size={14} /> Pressure
+                    </div>
+                    <div className="metric-val">{Math.round(current.surface_pressure)} hPa</div>
+                    <div className="metric-hint">Station level</div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Sun size={14} /> UV Index
+                    </div>
+                    <div className="metric-val">
+                      {nextHours[0]?.uv_index !== undefined ? nextHours[0].uv_index.toFixed(1) : '—'}
+                    </div>
+                    <div className="metric-hint">
+                      {getUvLabel(nextHours[0]?.uv_index)} • Max {daily?.uv_index_max?.[0] ?? '—'}
+                    </div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Sprout size={14} /> Soil Moisture
+                    </div>
+                    <div className="metric-val">
+                      {nextHours[0]?.soil_moisture !== undefined
+                        ? `${(nextHours[0].soil_moisture * 100).toFixed(0)}%`
+                        : '—'}
+                    </div>
+                    <div className="metric-hint">Top 0–1 cm layer</div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Sun size={14} /> Today&apos;s Range
+                    </div>
+                    <div className="metric-val">
+                      {daily ? `${Math.round(daily.temperature_2m_min[0])}° / ${Math.round(daily.temperature_2m_max[0])}°` : '—'}
+                    </div>
+                    <div className="metric-hint">Min / Max °C</div>
+                  </div>
+
+                  <div className="metric-box">
+                    <div className="metric-label">
+                      <Droplets size={14} /> Today&apos;s ET₀
+                    </div>
+                    <div className="metric-val">
+                      {daily ? `${daily.et0_fao_evapotranspiration[0]} mm` : '—'}
+                    </div>
+                    <div className="metric-hint">Crop water loss</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Tea Estate Operations */}
+              <div className="card">
+                <div className="section-heading">
+                  <span>Tea Estate Operations</span>
+                </div>
+
+                <div className="ops-stack">
+                  {spraying && (
+                    <div className={`advisory-card ${spraying.status}`}>
+                      <div className="advisory-top">
+                        <span className="advisory-title">Foliar Spraying Window</span>
+                        <span className={`status-badge ${spraying.status}`}>{spraying.label}</span>
+                      </div>
+                      <p className="advisory-reason">{spraying.reason}</p>
+                    </div>
+                  )}
+
+                  {fieldOps && (
+                    <div className={`advisory-card ${fieldOps.status}`}>
+                      <div className="advisory-top">
+                        <span className="advisory-title">Plucking &amp; Withering</span>
+                        <span className={`status-badge ${fieldOps.status}`}>{fieldOps.label}</span>
+                      </div>
+                      <p className="advisory-reason">{fieldOps.reason}</p>
+                    </div>
+                  )}
+
+                  {daily && (
+                    <div className="advisory-card">
+                      <div className="advisory-top">
+                        <span className="advisory-title">Today&apos;s Water Balance</span>
+                      </div>
+                      <div className="water-grid">
+                        <div className="water-stat">
+                          <span>Rain Total</span>
+                          <strong>{daily.precipitation_sum[0]} mm</strong>
+                        </div>
+                        <div className="water-stat">
+                          <span>Rain Chance</span>
+                          <strong>{daily.precipitation_probability_max[0]}%</strong>
+                        </div>
+                        <div className="water-stat">
+                          <span>ET₀ Loss</span>
+                          <strong>{daily.et0_fao_evapotranspiration[0]} mm</strong>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Bottom Grid: Hourly & 7-Day Side-by-Side (Zero Scroll for TV) */}
+            <div className="bottom-grid">
+              <section className="card animate-in delay-1">
+                <div className="section-heading">
+                  <span>Next 8 Hours &amp; 24h Trend</span>
+                </div>
+                <TempSparkline hours={nextHours} />
+                <div className="hourly-strip">
+                  {nextHours.slice(0, 8).map((h) => {
+                    const info = getWeatherInfo(h.weather_code, 1);
+                    return (
+                      <div key={h.time} className="hour-item">
+                        <span className="hour-time">{formatHour(h.time)}</span>
+                        <WeatherIcon name={info.icon} size={20} />
+                        <span className="hour-temp">{Math.round(h.temp)}°</span>
+                        <span className="hour-rain">
+                          {h.precipitation_probability}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {daily && (
+                <section className="card animate-in delay-2">
+                  <div className="section-heading">
+                    <span>7-Day Estate Outlook</span>
+                  </div>
+                  <div className="daily-list">
+                    {(() => {
+                      const weekMin = Math.min(...daily.temperature_2m_min);
+                      const weekMax = Math.max(...daily.temperature_2m_max);
+                      const span = Math.max(weekMax - weekMin, 1);
+
+                      return daily.time.map((day, idx) => {
+                        const info = getWeatherInfo(daily.weather_code[idx], 1);
+                        const dMin = daily.temperature_2m_min[idx];
+                        const dMax = daily.temperature_2m_max[idx];
+                        const leftPct = ((dMin - weekMin) / span) * 100;
+                        const widthPct = Math.max(((dMax - dMin) / span) * 100, 8);
+
+                        return (
+                          <div key={day} className="daily-row">
+                            <span className="daily-day">{formatDay(day, idx)}</span>
+                            <div className="daily-cond">
+                              <WeatherIcon name={info.icon} size={18} />
+                              <span>{info.label}</span>
+                            </div>
+                            <span className="daily-rain">
+                              {daily.precipitation_probability_max[idx]}% ({daily.precipitation_sum[idx]} mm)
+                            </span>
+                            <div className="daily-range-wrap">
+                              <span className="temp-min">{Math.round(dMin)}°</span>
+                              <div className="range-track" aria-hidden="true">
+                                <div
+                                  className="range-fill"
+                                  style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                                />
+                              </div>
+                              <span className="temp-max">{Math.round(dMax)}°</span>
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </section>
+              )}
+            </div>
+          </>
+        )
+      )}
+
+      <footer className="footer-note">
+        Tea Gardens Weather Portal • Powered by Open-Meteo • Auto-updates live without page refresh
+      </footer>
+
+      {showAddModal && (
+        <AddEstateModal onClose={() => setShowAddModal(false)} onAdd={handleAddEstate} />
+      )}
+    </div>
+    </>
+  );
+}
