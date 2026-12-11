@@ -728,6 +728,7 @@ export default function App() {
               height: '22px',
               verticalAlign: 'middle',
               marginLeft: '4px',
+              filter: 'drop-shadow(0 0 4px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.95))',
             }}
           />
         </a>
