@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import softhoughtLogo from './assets/softhought-logo.png';
 import {
   RefreshCw,
   Plus,
@@ -721,7 +722,7 @@ export default function App() {
           style={{ textDecoration: 'none' }}
         >
           <img
-            src="https://softhought.com/assets/images/logo.png"
+            src={softhoughtLogo}
             alt="Softhought"
             style={{
               height: '22px',
