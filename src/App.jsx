@@ -713,7 +713,27 @@ export default function App() {
       )}
 
       <footer className="footer-note">
-        Tea Gardens Weather Portal • Powered by Open-Meteo • Auto-updates live without page refresh
+        Powered by{' '}
+        <a
+          href="https://softhought.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ textDecoration: 'none' }}
+        >
+          <img
+            src="https://softhought.com/assets/images/logo.png"
+            alt="Softhought"
+            style={{
+              height: '22px',
+              verticalAlign: 'middle',
+              background: '#fff',
+              borderRadius: '6px',
+              padding: '2px 4px',
+              boxShadow: '0 1px 3px rgba(0,0,0,.1)',
+              marginLeft: '4px',
+            }}
+          />
+        </a>
       </footer>
 
       {showAddModal && (
