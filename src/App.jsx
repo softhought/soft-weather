@@ -727,10 +727,6 @@ export default function App() {
             style={{
               height: '22px',
               verticalAlign: 'middle',
-              background: '#fff',
-              borderRadius: '6px',
-              padding: '2px 4px',
-              boxShadow: '0 1px 3px rgba(0,0,0,.1)',
               marginLeft: '4px',
             }}
           />
