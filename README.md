@@ -107,3 +107,4 @@ The workflow in [.github/workflows/deploy.yml](.github/workflows/deploy.yml) aut
 
 - **[API Documentation](docs/API_DOCUMENTATION.md)** — Open-Meteo endpoints, ECMWF model fallback, tea estate advisory thresholds, and Supabase `estates` CRUD reference.
 - **[Supabase Migration Guide](docs/SUPABASE_MIGRATION.md)** — Step-by-step tutorial for migrating the database from a personal Supabase account to a company Supabase account.
+- **[Visitor & Access Logs Setup](docs/VISIT_LOGS_SETUP.md)** — Setup guide for `public.visit_logs`, the `log-visit` Supabase Edge Function (IP & geo capture), and the protected `/soft-weather/logs` admin viewer.

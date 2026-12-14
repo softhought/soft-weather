@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   MapPin,
   SlidersHorizontal,
+  ScrollText,
 } from 'lucide-react';
 import {
   fetchEstateWeather,
@@ -36,11 +37,13 @@ import {
   updateEstateInSupabase,
   deleteEstateFromSupabase,
 } from './services/supabase';
+import { recordSiteOpenOnce, recordVisitEvent } from './services/visitLogs';
 import WeatherIcon from './components/WeatherIcon';
 import AddEstateModal from './components/AddEstateModal';
 import ManageEstatesModal from './components/ManageEstatesModal';
 import WeatherBackdrop from './components/WeatherBackdrop';
 import TempSparkline from './components/TempSparkline';
+import LogsPage from './components/LogsPage';
 import {
   MetricCard,
   WindCompass,
@@ -93,7 +96,16 @@ function formatDay(iso, index) {
   return new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+const BASE_PATH = import.meta.env.BASE_URL.replace(/\/+$/, '');
+
+function getRouteFromLocation() {
+  if (typeof window === 'undefined') return 'weather';
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return pathname === `${BASE_PATH.toLowerCase()}/logs` ? 'logs' : 'weather';
+}
+
 export default function App() {
+  const [route, setRoute] = useState(getRouteFromLocation);
   const [estates, setEstates] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -209,6 +221,45 @@ export default function App() {
     };
   }, []);
 
+  // Path navigation (/soft-weather/logs <-> /soft-weather/)
+  useEffect(() => {
+    const handlePopState = () => setRoute(getRouteFromLocation());
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateTo = useCallback((target) => {
+    const targetUrl = target === 'logs' ? `${BASE_PATH}/logs` : `${BASE_PATH}/`;
+    if (window.location.pathname !== targetUrl) {
+      window.history.pushState({}, '', targetUrl);
+    }
+    setRoute(target);
+  }, []);
+
+  // Record site_open once per page load when opening the weather dashboard
+  useEffect(() => {
+    if (route !== 'weather' || !isSupabaseConfigured) return;
+
+    if (selectedEstate) {
+      recordSiteOpenOnce({ estate: selectedEstate });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      recordSiteOpenOnce({ estate: null });
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [route, selectedEstate]);
+
+  const handleSelectEstate = (nextId) => {
+    setSelectedId(nextId);
+    const nextEstate = estates.find((e) => e.id === nextId) || null;
+    if (nextEstate) {
+      recordVisitEvent('estate_view', { estate: nextEstate });
+    }
+  };
+
   const handleAddEstate = (newEstate) => {
     setEstates((prev) => {
       const updated = [...prev, newEstate];
@@ -216,6 +267,7 @@ export default function App() {
       return updated;
     });
     setSelectedId(newEstate.id);
+    recordVisitEvent('estate_add', { estate: newEstate });
 
     if (isSupabaseConfigured) {
       insertEstateToSupabase(newEstate).catch((err) => {
@@ -230,6 +282,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       return updated;
     });
+    recordVisitEvent('estate_update', { estate: updatedEstate });
 
     if (isSupabaseConfigured) {
       updateEstateInSupabase(updatedEstate).catch((err) => {
@@ -239,6 +292,7 @@ export default function App() {
   };
 
   const handleDeleteEstate = (id) => {
+    const targetEstate = estates.find((e) => e.id === id) || { id, name: id };
     setEstates((prev) => {
       const updated = prev.filter((e) => e.id !== id);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -247,6 +301,7 @@ export default function App() {
       }
       return updated;
     });
+    recordVisitEvent('estate_delete', { estate: targetEstate });
 
     if (isSupabaseConfigured) {
       deleteEstateFromSupabase(id).catch((err) => {
@@ -295,7 +350,11 @@ export default function App() {
     <>
       <WeatherBackdrop sceneId={activeSceneId} />
 
-      <div className={`app-shell ${kioskMode ? 'kiosk-mode' : ''}`}>
+      <div className={`app-shell ${route === 'weather' && kioskMode ? 'kiosk-mode' : ''}`}>
+      {route === 'logs' ? (
+        <LogsPage onBack={() => navigateTo('weather')} />
+      ) : (
+        <>
       <header className="topbar">
         <div className="brand">
           <div>
@@ -313,7 +372,7 @@ export default function App() {
           <select
             className="estate-select"
             value={selectedEstate?.id || ''}
-            onChange={(e) => setSelectedId(e.target.value)}
+            onChange={(e) => handleSelectEstate(e.target.value)}
             aria-label="Select Tea Estate"
           >
             {estates.map((est) => (
@@ -349,6 +408,16 @@ export default function App() {
               <button type="button" className="btn-secondary" onClick={() => setShowManageModal(true)}>
                 <SlidersHorizontal size={15} />
                 Manage
+              </button>
+
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => navigateTo('logs')}
+                title="View visitor & access logs (Admin)"
+              >
+                <ScrollText size={15} />
+                Logs
               </button>
 
               <button
@@ -713,6 +782,21 @@ export default function App() {
         )
       )}
 
+      {showAddModal && (
+        <AddEstateModal onClose={() => setShowAddModal(false)} onAdd={handleAddEstate} />
+      )}
+
+      {showManageModal && (
+        <ManageEstatesModal
+          estates={estates}
+          onClose={() => setShowManageModal(false)}
+          onUpdate={handleUpdateEstate}
+          onDelete={handleDeleteEstate}
+        />
+      )}
+        </>
+      )}
+
       <footer className="footer-note">
         Powered by{' '}
         <a
@@ -733,19 +817,6 @@ export default function App() {
           />
         </a>
       </footer>
-
-      {showAddModal && (
-        <AddEstateModal onClose={() => setShowAddModal(false)} onAdd={handleAddEstate} />
-      )}
-
-      {showManageModal && (
-        <ManageEstatesModal
-          estates={estates}
-          onClose={() => setShowManageModal(false)}
-          onUpdate={handleUpdateEstate}
-          onDelete={handleDeleteEstate}
-        />
-      )}
     </div>
     </>
   );
